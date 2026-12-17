@@ -15,7 +15,6 @@ import pandas as pd
 import torch
 from torch import nn
 
-from baseline import metrics
 from data import Scaler, features, load_candles, split_frames, target, window_ends
 from models import MODELS
 
@@ -24,6 +23,16 @@ def set_seed(seed: int) -> None:
     random.seed(seed)
     np.random.seed(seed)
     torch.manual_seed(seed)
+
+
+def metrics(true: np.ndarray, pred: np.ndarray) -> dict:
+    err = pred - true
+    return {
+        "MAE": np.abs(err).mean(),
+        "RMSE": np.sqrt((err ** 2).mean()),
+        "R2": 1 - (err ** 2).sum() / ((true - true.mean()) ** 2).sum(),
+        "MAPE_%": 100 * np.abs(err / true).mean(),
+    }
 
 
 def get_batch(x, t, offsets, norm):
@@ -93,6 +102,24 @@ def plots(folder, history, split, pred):
     plt.close(fig)
 
 
+def plot_predicted(folder, split, pred):
+    """Save the test predictions and draw only the predicted close."""
+    out = pd.DataFrame({"timestamp": split["time"], "predicted_close": pred})
+    out.to_csv(folder / "test_predictions.csv", index=False)
+
+    # Put missing minutes back as blanks, so gaps are not joined by a line.
+    series = out.set_index("timestamp").predicted_close.asfreq("1min")
+    fig, ax = plt.subplots(2, 1, figsize=(16, 10))
+    ax[0].plot(series.index, series, linewidth=0.6)
+    ax[0].set_title("2026: predicted close")
+    last = series.tail(240)
+    ax[1].plot(last.index, last, ".-")
+    ax[1].set_title("Last 240 minutes: predicted close")
+    fig.tight_layout()
+    fig.savefig(folder / "predicted_close.png", dpi=120)
+    plt.close(fig)
+
+
 def run(parts, args) -> dict:
     set_seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
@@ -155,6 +182,7 @@ def run(parts, args) -> dict:
         # Above 0 means better than the naive baseline.
         row[f"{split_name}_skill_%"] = 100 * (1 - scores["MAE"] / base["MAE"])
     plots(folder, history, data["test"], pred)
+    plot_predicted(folder, data["test"], pred)
 
     results = Path(args.out) / "results.csv"
     pd.DataFrame([row]).to_csv(results, mode="a", header=not results.exists(), index=False)

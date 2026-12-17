@@ -7,7 +7,12 @@ import torch
 from torch.utils.data import Dataset
 
 COLS = ["open", "high", "low", "close", "volume"]
-SPLITS = {"train": (2022, 2023), "val": (2024,), "test": (2025,), "holdout": (2026,)}
+# [start, end). The last 3 months of 2025 only decide when to stop training.
+SPLITS = {
+    "train": ("2022-01-01", "2025-10-01"),
+    "val": ("2025-10-01", "2026-01-01"),
+    "test": ("2026-01-01", "2027-01-01"),
+}
 MAX_LEN = 200  # every sequence length is scored on the same target candles
 
 
@@ -47,10 +52,10 @@ def window_ends(df: pd.DataFrame) -> np.ndarray:
 
 def split_frames(df: pd.DataFrame) -> dict:
     # Windows are built inside each split, so none crosses a boundary.
-    year = df.timestamp.dt.year
+    day = df.timestamp.dt.strftime("%Y-%m-%d")
     return {
-        name: df[year.isin(years)].reset_index(drop=True)
-        for name, years in SPLITS.items()
+        name: df[(day >= start) & (day < end)].reset_index(drop=True)
+        for name, (start, end) in SPLITS.items()
     }
 
 
